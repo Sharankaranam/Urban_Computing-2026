@@ -114,6 +114,23 @@ export interface Protoform {
   status?: string
 }
 
+export interface ScheduleStatement {
+  id: string
+  subject: string
+  quantifier: string
+  summarizer: string
+  ratio: number
+  truth: number
+  statement: string
+}
+
+export interface ScheduleSummary {
+  season: string
+  date: string
+  lang: Lang
+  statements: ScheduleStatement[]
+}
+
 export interface Option {
   id: string
   label: string
@@ -148,6 +165,8 @@ async function req<T>(url: string, body?: unknown, signal?: AbortSignal): Promis
 export const api = {
   schedule: (b: { season: string; max_concurrent_devices: number; devices: DeviceItem[]; lang: Lang }, s?: AbortSignal) =>
     req<ScheduleResponse>('/v1/smart-schedule', b, s),
+  scheduleSummary: (b: { season: string; max_concurrent_devices: number; devices: DeviceItem[]; lang: Lang }, s?: AbortSignal) =>
+    req<ScheduleSummary>('/v1/summarize/schedule', b, s),
   preview: (season: string, lang: Lang, s?: AbortSignal) =>
     req<PreviewResponse>(`/v1/tariff/preview?season=${encodeURIComponent(season)}&lang=${lang}`, undefined, s),
   score: (b: { P: number; A: number; G: number; T: number; lang: Lang }, s?: AbortSignal) =>

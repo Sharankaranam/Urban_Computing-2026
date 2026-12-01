@@ -196,3 +196,25 @@ def test_evaluate_protoform_endpoint_and_error():
 
 
 
+
+
+def test_summarize_schedule_endpoint_and_error_path():
+    body = {
+        "season": "winter",
+        "max_concurrent_devices": 1,
+        "devices": [
+            {"id": "ev", "name": "EV", "power_kw": 7.4, "energy_kwh": 22.2, "deadline_hours": 10},
+            {"id": "washer", "name": "Washer", "power_kw": 2.0, "energy_kwh": 3.0, "deadline_hours": 16, "contiguous": True},
+        ],
+        "lang": "en",
+    }
+    res = client.post("/v1/summarize/schedule", json=body)
+    assert res.status_code == 200
+    data = res.json()
+    ids = {s["id"] for s in data["statements"]}
+    assert {"plan_cheap", "plan_peak", "plan_night", "device_EV", "device_Washer"} <= ids
+    peak = next(s for s in data["statements"] if s["id"] == "plan_peak")
+    assert peak["ratio"] == 0.0 and peak["quantifier"] == "none_or_almost_none"
+
+    bad = client.post("/v1/summarize/schedule", json={**body, "max_concurrent_devices": 0})
+    assert bad.status_code == 422

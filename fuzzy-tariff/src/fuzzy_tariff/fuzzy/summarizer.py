@@ -452,3 +452,167 @@ def generate_executive_narrative(
         ]
 
     return headline, bullets
+
+
+# ---------------------------------------------------------------------------
+# Linguistic summary of an automated schedule ("what did the house do today?")
+# ---------------------------------------------------------------------------
+# Items are the (appliance, 15-minute slot) pairs the scheduler chose, weighted
+# by appliance power so the statements speak about *energy*, not slot counts.
+# Truth T = mu_Q(r), with r = sum(w * mu_S) / sum(w) (Zadeh's sigma-count).
+
+PEAK_SLOTS = range(70, 82)  # 17:30-20:30 on a 96-slot day
+NIGHT_SLOTS = range(0, 24)  # 00:00-06:00
+
+# Most informative first: on equal truth the earlier (narrower) quantifier wins.
+_QUANTIFIER_PRIORITY = [
+    "none_or_almost_none",
+    "almost_all",
+    "very_few",
+    "most",
+    "a_few",
+    "about_half",
+    "many",
+]
+
+# Quantifiers as noun phrases ("the majority of the energy") so the statement stays
+# grammatical for every Q in every language; the count-noun labels above don't fit here.
+SCHEDULE_QUANTIFIER_LABELS: dict[Lang, dict[str, str]] = {
+    "en": {
+        "almost_all": "Almost all", "most": "Most", "many": "Much", "about_half": "About half",
+        "a_few": "A small part", "very_few": "Very little", "none_or_almost_none": "None or almost none",
+    },
+    "de": {
+        "almost_all": "Nahezu die Gesamtheit", "most": "Der Grossteil", "many": "Ein guter Teil",
+        "about_half": "Etwa die Hälfte", "a_few": "Ein kleiner Teil", "very_few": "Ein sehr kleiner Teil",
+        "none_or_almost_none": "Kein oder fast kein Teil",
+    },
+    "fr": {
+        "almost_all": "La quasi-totalité", "most": "La majeure partie", "many": "Une bonne partie",
+        "about_half": "Environ la moitié", "a_few": "Une petite partie", "very_few": "Une très faible part",
+        "none_or_almost_none": "Une part nulle ou quasi nulle",
+    },
+    "it": {
+        "almost_all": "La quasi totalità", "most": "La maggior parte", "many": "Buona parte",
+        "about_half": "Circa metà", "a_few": "Una piccola parte", "very_few": "Una quota minima",
+        "none_or_almost_none": "Una quota nulla o quasi nulla",
+    },
+}
+
+# {q} = quantifier noun phrase, {who} = appliance name (per-device statements)
+_SCHEDULE_TEMPLATES: dict[Lang, dict[str, str]] = {
+    "en": {
+        "cheap": "{q} of the scheduled energy runs in cost-effective (Ideal or Good) slots.",
+        "ideal": "{q} of the scheduled energy runs in Ideal slots.",
+        "peak": "{q} of the scheduled energy falls in the evening peak (17:30–20:30).",
+        "night": "{q} of the scheduled energy runs at night (00:00–06:00).",
+        "avoid": "{q} of the scheduled energy runs in slots rated Avoid.",
+        "device_cheap": "{q} of the energy for “{who}” runs in cost-effective slots.",
+    },
+    "de": {
+        "cheap": "{q} der geplanten Energie läuft in kostengünstigen Slots (Ideal oder Günstig).",
+        "ideal": "{q} der geplanten Energie läuft in idealen Slots.",
+        "peak": "{q} der geplanten Energie fällt in die Abendspitze (17:30–20:30).",
+        "night": "{q} der geplanten Energie läuft nachts (00:00–06:00).",
+        "avoid": "{q} der geplanten Energie läuft in Slots der Stufe «Meiden».",
+        "device_cheap": "{q} der Energie für «{who}» läuft in kostengünstigen Slots.",
+    },
+    "fr": {
+        "cheap": "{q} de l'énergie planifiée tourne dans des créneaux économiques (Idéal ou Bon marché).",
+        "ideal": "{q} de l'énergie planifiée tourne dans des créneaux idéaux.",
+        "peak": "{q} de l'énergie planifiée tombe dans la pointe du soir (17:30–20:30).",
+        "night": "{q} de l'énergie planifiée tourne la nuit (00:00–06:00).",
+        "avoid": "{q} de l'énergie planifiée tourne dans des créneaux « à éviter ».",
+        "device_cheap": "{q} de l'énergie pour « {who} » tourne dans des créneaux économiques.",
+    },
+    "it": {
+        "cheap": "{q} del consumo pianificato avviene in slot convenienti (Ideale o Conveniente).",
+        "ideal": "{q} del consumo pianificato avviene in slot ideali.",
+        "peak": "{q} del consumo pianificato cade nel picco serale (17:30–20:30).",
+        "night": "{q} del consumo pianificato avviene di notte (00:00–06:00).",
+        "avoid": "{q} del consumo pianificato avviene in slot «da evitare».",
+        "device_cheap": "{q} del consumo per «{who}» avviene in slot convenienti.",
+    },
+}
+
+
+@dataclass(frozen=True)
+class ScheduledRun:
+    """One appliance as the scheduler placed it."""
+
+    name: str
+    power_kw: float
+    slots: tuple[int, ...]
+
+
+@dataclass(frozen=True)
+class ScheduleStatement:
+    id: str
+    subject: str  # "plan" or an appliance name
+    quantifier: str
+    summarizer: str
+    ratio: float  # r in [0, 1]
+    truth: float  # T = mu_Q(r)
+    statement: str
+
+
+def best_quantifier(ratio: float) -> tuple[str, float]:
+    """Most informative quantifier with the highest truth for ratio r."""
+    best, best_t = _QUANTIFIER_PRIORITY[0], -1.0
+    for q in _QUANTIFIER_PRIORITY:
+        t = float(QUANTIFIERS[q](ratio))
+        if t > best_t + 1e-9:
+            best, best_t = q, t
+    return best, best_t
+
+
+def _slot_property(prop: str, slot: int, data: StepTimeSeriesData) -> float:
+    m = data.memberships
+    if prop == "cheap":
+        return float(max(m["ideal"][slot], m["good"][slot]))
+    if prop in ("ideal", "avoid"):
+        return float(m[prop][slot])
+    if prop == "peak":
+        return 1.0 if slot in PEAK_SLOTS else 0.0
+    if prop == "night":
+        return 1.0 if slot in NIGHT_SLOTS else 0.0
+    raise ValueError(f"Unknown schedule property {prop!r}")
+
+
+def _ratio(runs: list[ScheduledRun], prop: str, data: StepTimeSeriesData) -> float | None:
+    n = len(data.hours)
+    num = den = 0.0
+    for run in runs:
+        for s in run.slots:
+            if 0 <= s < n:
+                num += run.power_kw * _slot_property(prop, s, data)
+                den += run.power_kw
+    return float(np.clip(num / den, 0.0, 1.0)) if den > 0 else None
+
+
+def summarize_schedule(
+    runs: list[ScheduledRun], data: StepTimeSeriesData, lang: Lang = "en"
+) -> list[ScheduleStatement]:
+    """Plan-level and per-appliance protoforms about an automated schedule."""
+    q_labels = SCHEDULE_QUANTIFIER_LABELS.get(lang, SCHEDULE_QUANTIFIER_LABELS["en"])
+    tpl = _SCHEDULE_TEMPLATES.get(lang, _SCHEDULE_TEMPLATES["en"])
+    out: list[ScheduleStatement] = []
+
+    def add(sid: str, subject: str, prop: str, subset: list[ScheduledRun], key: str, **fmt: str) -> None:
+        r = _ratio(subset, prop, data)
+        if r is None:
+            return
+        q, t = best_quantifier(r)
+        out.append(
+            ScheduleStatement(
+                id=sid, subject=subject, quantifier=q, summarizer=prop,
+                ratio=round(r, 4), truth=round(t, 4),
+                statement=tpl[key].format(q=q_labels[q], **fmt),
+            )
+        )
+
+    for prop in ("cheap", "ideal", "peak", "night", "avoid"):
+        add(f"plan_{prop}", "plan", prop, runs, prop)
+    for run in runs:
+        add(f"device_{run.name}", run.name, "cheap", [run], "device_cheap", who=run.name)
+    return out

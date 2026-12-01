@@ -198,3 +198,20 @@ class EvaluateProtoformResponse(BaseModel):
     validity_score: float
     statement: str
     status: str
+
+
+class ScheduleStatementOut(BaseModel):
+    id: str
+    subject: str
+    quantifier: str
+    summarizer: str
+    ratio: float
+    truth: float
+    statement: str
+
+
+class ScheduleSummaryResponse(BaseModel):
+    season: str
+    date: str
+    lang: Lang
+    statements: list[ScheduleStatementOut]

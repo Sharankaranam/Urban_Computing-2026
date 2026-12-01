@@ -26,6 +26,8 @@ from fuzzy_tariff.api.schemas import (
     LinguisticSummaryResponse,
     PlanRequest,
     PlanResponse,
+    ScheduleStatementOut,
+    ScheduleSummaryResponse,
     ScheduledDeviceResult,
     ScoreRequest,
     ScoreResponse,
@@ -40,10 +42,12 @@ from fuzzy_tariff.fuzzy.summarizer import (
     QUALIFIER_LABELS,
     QUANTIFIER_LABELS,
     SUMMARIZER_LABELS,
+    ScheduledRun,
     StepTimeSeriesData,
     discover_best_protoforms,
     evaluate_protoform,
     generate_executive_narrative,
+    summarize_schedule,
 )
 from fuzzy_tariff.ingest.ekz import EkzTariffSource
 from fuzzy_tariff.labels import Lang, action_text, label_text
@@ -682,6 +686,22 @@ def create_app() -> FastAPI:
             quantifiers=[LinguisticOptionItem(id=k, label=v) for k, v in q_labels.items()],
             qualifiers=[LinguisticOptionItem(id=k, label=v) for k, v in b_labels.items()],
             summarizers=[LinguisticOptionItem(id=k, label=v) for k, v in s_labels.items()],
+        )
+
+    @app.post("/v1/summarize/schedule", response_model=ScheduleSummaryResponse)
+    def summarize_schedule_endpoint(
+        req: SmartScheduleRequest, svc: Services = Depends(get_services)
+    ) -> ScheduleSummaryResponse:
+        """Linguistic summary of the automated plan: where its energy lands, with truth degrees."""
+        plan = _run_smart_schedule(req, svc)
+        date_str, ts_data = _extract_step_timeseries_data(req.season, svc)
+        runs = [ScheduledRun(d.name, d.power_kw, tuple(d.slots)) for d in plan.devices]
+        statements = summarize_schedule(runs, ts_data, lang=req.lang)
+        return ScheduleSummaryResponse(
+            season=req.season,
+            date=date_str,
+            lang=req.lang,
+            statements=[ScheduleStatementOut(**s.__dict__) for s in statements],
         )
 
     @app.post("/v1/summarize/evaluate", response_model=EvaluateProtoformResponse)

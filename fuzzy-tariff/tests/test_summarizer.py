@@ -115,3 +115,39 @@ def test_generate_executive_narrative_multilingual(sample_timeseries_data):
         headline, bullets = generate_executive_narrative(sample_timeseries_data, lang=lang)
         assert len(headline) > 10
         assert len(bullets) == 4
+
+
+def test_best_quantifier_picks_most_informative():
+    from fuzzy_tariff.fuzzy.summarizer import best_quantifier
+
+    assert best_quantifier(1.0) == ("almost_all", 1.0)
+    assert best_quantifier(0.0) == ("none_or_almost_none", 1.0)
+    assert best_quantifier(0.5)[0] == "about_half"
+    assert best_quantifier(0.7) == ("most", 1.0)
+
+
+def test_summarize_schedule_is_energy_weighted(sample_timeseries_data):
+    from fuzzy_tariff.fuzzy.summarizer import ScheduledRun, summarize_schedule
+
+    n = len(sample_timeseries_data.hours)
+    peak = [s for s in range(70, 82) if s < n]
+    night = [s for s in range(0, 8) if s < n]
+    # A big load at night and a small one in the peak: the peak share is small by energy.
+    runs = [ScheduledRun("EV", 7.4, tuple(night)), ScheduledRun("Lamp", 0.1, tuple(peak[:1]))]
+    by_id = {s.id: s for s in summarize_schedule(runs, sample_timeseries_data, lang="en")}
+
+    assert by_id["plan_peak"].ratio < 0.05
+    assert by_id["plan_peak"].quantifier == "none_or_almost_none"
+    assert by_id["plan_night"].ratio > 0.9
+    assert {"device_EV", "device_Lamp"} <= set(by_id)
+    assert all(0.0 <= s.truth <= 1.0 for s in by_id.values())
+
+
+def test_summarize_schedule_multilingual_and_empty(sample_timeseries_data):
+    from fuzzy_tariff.fuzzy.summarizer import ScheduledRun, summarize_schedule
+
+    runs = [ScheduledRun("EV", 7.4, (0, 1, 2, 3))]
+    for lang in ("en", "de", "fr", "it"):
+        stmts = summarize_schedule(runs, sample_timeseries_data, lang=lang)
+        assert len(stmts) == 6 and all(s.statement.endswith(".") for s in stmts)
+    assert summarize_schedule([], sample_timeseries_data) == []

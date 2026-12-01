@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { BookOpenText, CalendarClock, Cpu, MessageSquareQuote } from 'lucide-react'
+import { BookOpenText, CalendarClock, Cpu } from 'lucide-react'
 import { DiscreteTabs } from '@/components/watermelon/discrete-tabs'
 import SwitchButton from '@/components/kokonutui/switch-button'
 import { LangContext, translate } from '@/lib/i18n'
@@ -79,12 +79,11 @@ export default function App() {
 
           <nav aria-label="Views" className="order-3 w-full overflow-x-auto md:order-none md:w-auto">
             <DiscreteTabs
-              value={view}
+              value={view === 'summary' ? 'scheduler' : view}
               onChange={go}
               tabs={[
                 { id: 'scheduler', icon: <CalendarClock size={16} />, label: t('navScheduler') },
                 { id: 'engine', icon: <Cpu size={16} />, label: t('navEngine') },
-                { id: 'summary', icon: <MessageSquareQuote size={16} />, label: t('navSummary') },
                 { id: 'report', icon: <BookOpenText size={16} />, label: t('navReport') },
               ]}
             />
@@ -115,7 +114,7 @@ export default function App() {
         </header>
 
         <main ref={main} className="flex-1 py-6 sm:py-8">
-          {view === 'scheduler' && <SchedulerView season={season} setSeason={setSeason} onInspect={() => go('engine')} />}
+          {view === 'scheduler' && <SchedulerView season={season} setSeason={setSeason} onInspect={() => go('engine')} onFullSummary={() => go('summary')} />}
           {view === 'engine' && <EngineView />}
           {view === 'summary' && <SummaryView season={season} setSeason={setSeason} />}
           {view === 'report' && <ReportView />}

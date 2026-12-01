@@ -3,7 +3,7 @@ import { ArrowUpRight, CarFront, Heater, ShieldCheck, Shirt, TriangleAlert, Uten
 import type { EChartsOption } from 'echarts'
 import CountUp from '@/components/reactbits/CountUp'
 import { Chart, ErrorNote, NumberField, Panel, SectionHead, Segmented, Skeleton, SuitPill, Toggle } from '@/components/ui'
-import { api, type DeviceItem, type PreviewResponse, type ScheduleResponse } from '@/lib/api'
+import { api, type DeviceItem, type PreviewResponse, type ScheduleResponse, type ScheduleSummary } from '@/lib/api'
 import { deviceName, useT } from '@/lib/i18n'
 import { SeasonSelect, SEASONS } from '@/lib/seasons'
 import { fmtCHF, labelFor, slotTime } from '@/lib/suit'
@@ -36,10 +36,12 @@ export function SchedulerView({
   season,
   setSeason,
   onInspect,
+  onFullSummary,
 }: {
   season: string
   setSeason: (s: string) => void
   onInspect: () => void
+  onFullSummary: () => void
 }) {
   const { t, lang } = useT()
   const [conc, setConc] = useState(1)
@@ -49,6 +51,15 @@ export function SchedulerView({
   const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
   const [nonce, setNonce] = useState(0)
+  // Linguistic summary is an optional explanation layer; remembered per browser.
+  const [ling, setLing] = useState(() => {
+    try {
+      return localStorage.getItem('ling') === '1'
+    } catch {
+      return false
+    }
+  })
+  const [words, setWords] = useState<ScheduleSummary | null>(null)
 
   const active = devices.filter((d) => d.enabled)
   const payload: DeviceItem[] = useMemo(
@@ -96,6 +107,29 @@ export function SchedulerView({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [season, conc, payload, lang, nonce])
 
+  useEffect(() => {
+    try {
+      localStorage.setItem('ling', ling ? '1' : '0')
+    } catch {
+      /* storage blocked */
+    }
+    if (!ling || !payload.length) {
+      setWords(null)
+      return
+    }
+    const ctl = new AbortController()
+    const timer = setTimeout(() => {
+      api
+        .scheduleSummary({ season, max_concurrent_devices: Math.min(conc, 10), devices: payload, lang }, ctl.signal)
+        .then(setWords)
+        .catch(() => {})
+    }, 260)
+    return () => {
+      clearTimeout(timer)
+      ctl.abort()
+    }
+  }, [ling, season, conc, payload, lang])
+
   const update = useCallback((id: string, patch: Partial<DeviceState>) => {
     setDevices((ds) => ds.map((d) => (d.id === id ? { ...d, ...patch } : d)))
   }, [])
@@ -127,14 +161,19 @@ export function SchedulerView({
               {peakHit ? <TriangleAlert size={16} className="text-avoid" /> : <ShieldCheck size={16} className="text-ideal" />}
               {peakHit ? t('peakHit') : t('peakClear')}
             </span>
+            <label className="ml-auto inline-flex cursor-pointer items-center gap-2.5 text-sm text-ink-2">
+              {t('lingToggle')}
+              <Toggle checked={ling} onChange={setLing} label={t('lingToggle')} />
+            </label>
             {data && (
-              <span className="text-ink-2">
+              <span className="order-first text-ink-2 sm:order-none">
                 <span className="num text-ink">{data.savings_percent.toFixed(1)}%</span> {t('savedWord')} ·{' '}
                 <span className="num line-through decoration-1">{fmtCHF(data.total_peak_cost_chf)}</span> → <span className="num text-ink">{fmtCHF(data.total_cost_chf)}</span>
               </span>
             )}
           </div>
         </div>
+        {ling && <PlanInWords words={words} onFullSummary={onFullSummary} />}
       </section>
 
       {error && <ErrorNote message={error} onRetry={() => setNonce((n) => n + 1)} retry={t('retry')} />}
@@ -259,6 +298,54 @@ export function SchedulerView({
           </Panel>
         </div>
       </div>
+    </div>
+  )
+}
+
+function PlanInWords({ words, onFullSummary }: { words: ScheduleSummary | null; onFullSummary: () => void }) {
+  const { t } = useT()
+  const plan = words?.statements.filter((s) => s.subject === 'plan') ?? []
+  const devices = words?.statements.filter((s) => s.subject !== 'plan') ?? []
+  const row = (s: ScheduleSummary['statements'][number]) => (
+    <li key={s.id} className="grid gap-x-6 gap-y-1 py-3 sm:grid-cols-[1fr_200px] sm:items-center">
+      <p className="text-base leading-snug text-ink">{s.statement}</p>
+      <div className="grid grid-cols-[1fr_auto] items-center gap-3">
+        <span className="h-1.5 overflow-hidden rounded-full bg-sunken" aria-hidden="true">
+          <span
+            className="block h-full rounded-full transition-[width] duration-500 ease-out"
+            style={{ width: `${s.truth * 100}%`, background: s.truth >= 0.7 ? 'var(--s-ideal)' : s.truth >= 0.4 ? 'var(--s-okay)' : 'var(--s-avoid)' }}
+          />
+        </span>
+        <span className="num text-[13px] text-ink-2">
+          T {s.truth.toFixed(2)} · r {s.ratio.toFixed(2)}
+        </span>
+      </div>
+    </li>
+  )
+  return (
+    <div className="mt-6 rounded-2xl border border-line bg-surface p-5 sm:p-6">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-2">
+        <h2 className="text-[15px] font-semibold">{t('lingTitle')}</h2>
+        <button
+          onClick={onFullSummary}
+          className="inline-flex items-center gap-1 text-sm font-medium text-ink-2 underline decoration-line-strong underline-offset-4 hover:text-ink hover:decoration-ink"
+        >
+          {t('lingFull')} <ArrowUpRight size={14} />
+        </button>
+      </div>
+      <p className="mt-1 max-w-[68ch] text-sm leading-relaxed text-ink-3">{t('lingNote')}</p>
+      {words ? (
+        <>
+          <ul className="mt-3 divide-y divide-line border-t border-line">{plan.map(row)}</ul>
+          {devices.length > 0 && <ul className="divide-y divide-line border-t border-line">{devices.map(row)}</ul>}
+        </>
+      ) : (
+        <div className="mt-4 space-y-3">
+          {[0, 1, 2].map((i) => (
+            <Skeleton key={i} className="h-6" />
+          ))}
+        </div>
+      )}
     </div>
   )
 }
