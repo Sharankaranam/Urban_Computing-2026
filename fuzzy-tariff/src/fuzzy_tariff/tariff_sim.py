@@ -62,7 +62,7 @@ def _bump(x: np.ndarray, centre: float, width: float) -> np.ndarray:
 def standard_load_weights(local_index: pd.DatetimeIndex) -> np.ndarray:
     """Illustrative standard load profile (stand-in for EKZ's 2024 customer-group profile)."""
     tod = np.asarray(local_index.hour) + np.asarray(local_index.minute) / 60.0
-    weekend = np.asarray(local_index.dayofweek >= 5)
+    weekend = np.asarray(local_index.day_of_week >= 5)
     weekday_w = (
         0.55 + 0.30 * _bump(tod, 8, 1.5) + 0.55 * _bump(tod, 19, 2.0) + 0.2 * _bump(tod, 12.5, 2.5)
     )
@@ -232,8 +232,8 @@ def generate_spot_and_load(
     )
     local = idx.tz_convert(LOCAL_TZ)
     hour = np.asarray(local.hour) + np.asarray(local.minute) / 60.0
-    doy = np.asarray(local.dayofyear)
-    weekend = np.asarray(local.dayofweek >= 5)
+    doy = np.asarray(local.day_of_year)
+    weekend = np.asarray(local.day_of_week >= 5)
     winter = 0.5 * (1 + np.cos(2 * np.pi * (doy - 15) / 365))
     summer = 1.0 - winter
 
@@ -257,16 +257,16 @@ def generate_spot_and_load(
     hourly = pd.Series(net, index=idx).resample("1h").mean()
     z = (hourly - hourly.mean()) / hourly.std()
     h_local = hourly.index.tz_convert(LOCAL_TZ)
-    h_winter = 0.5 * (1 + np.cos(2 * np.pi * (np.asarray(h_local.dayofyear) - 15) / 365))
+    h_winter = 0.5 * (1 + np.cos(2 * np.pi * (np.asarray(h_local.day_of_year) - 15) / 365))
     spot = 70 + 35 * h_winter + 28 * z.to_numpy() + rng.normal(0, 6.0, len(hourly))
     if scenario == "cold_snap":
         spot = spot + np.where(h_winter > 0.7, 40.0, 0.0)
     if scenario == "spike":
-        h_doy = np.asarray(h_local.dayofyear)
+        h_doy = np.asarray(h_local.day_of_year)
         h_hour = np.asarray(h_local.hour)
         days = rng.choice(np.unique(h_doy), size=6, replace=False)
         spot = spot + np.isin(h_doy, days) * ((h_hour >= 18) & (h_hour < 21)) * 180.0
-    surplus = (hourly.to_numpy() < 25) & np.asarray(h_local.dayofweek >= 5)
+    surplus = (hourly.to_numpy() < 25) & np.asarray(h_local.day_of_week >= 5)
     spot = np.where(surplus, -5 - rng.exponential(15, len(hourly)), spot)
     spot = np.clip(spot, -60, 500)
 

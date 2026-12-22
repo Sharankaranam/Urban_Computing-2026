@@ -34,8 +34,8 @@ def generate_year(year: int = 2025, scenario: Scenario = "baseline", seed: int =
     idx = pd.date_range(f"{year}-01-01", f"{year + 1}-01-01", freq="h", inclusive="left", tz="UTC")
     local = idx.tz_convert("Europe/Zurich")
     hour = np.asarray(local.hour) + np.asarray(local.minute) / 60.0
-    doy = np.asarray(local.dayofyear)
-    weekend = np.asarray(local.dayofweek >= 5)
+    doy = np.asarray(local.day_of_year)
+    weekend = np.asarray(local.day_of_week >= 5)
     winter = 0.5 * (1 + np.cos(2 * np.pi * (doy - 15) / 365))  # 1 in January, 0 in July
     summer = 1.0 - winter
 

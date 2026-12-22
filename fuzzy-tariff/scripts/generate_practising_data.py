@@ -44,8 +44,8 @@ def generate_practising_spot_and_load(
     utc_idx = local_idx.tz_convert("UTC")
 
     hour = np.asarray(local_idx.hour) + np.asarray(local_idx.minute) / 60.0
-    doy = np.asarray(local_idx.dayofyear)
-    weekend = np.asarray(local_idx.dayofweek >= 5)
+    doy = np.asarray(local_idx.day_of_year)
+    weekend = np.asarray(local_idx.day_of_week >= 5)
 
     # Seasonal winter factor: 1 in mid-January, ~0.65 in late October, ~0.80 in late February
     winter = 0.5 * (1 + np.cos(2 * np.pi * (doy - 15) / 365))

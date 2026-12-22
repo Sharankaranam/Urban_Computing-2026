@@ -47,7 +47,7 @@ def rolling_percentile(
     """
     local = _local_index(pd.DatetimeIndex(values.index))
     days = local.normalize()
-    weekend = np.asarray(local.dayofweek >= 5)
+    weekend = np.asarray(local.day_of_week >= 5)
     v = values.to_numpy(dtype=float)
     finite = ~np.isnan(v)
     out = np.full(len(v), np.nan)
